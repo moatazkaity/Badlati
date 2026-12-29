@@ -1,2 +1,5 @@
-# Badlati
-Free and open-source suit rental management Android app
+# بدلتي | Badlati
+تطبيق Android عربي لإدارة حجوزات تأجير البدلات.
+
+## البناء
+يتم بناء APK تلقائياً عبر GitHub Actions عند الدفع إلى `main` أو يدوياً من تبويب Actions.
