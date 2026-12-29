@@ -1,7 +1,7 @@
 name: Android APK
 on:
   push:
-    branches: [ main ]
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: write
@@ -15,9 +15,11 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
-      - name: Build debug APK
+        with:
+          gradle-version: '8.9'
+      - name: Build APK
         run: gradle assembleDebug
-      - name: Publish APK release
+      - name: Publish APK
         uses: softprops/action-gh-release@v2
         with:
           tag_name: badlati-build-${{ github.run_number }}
