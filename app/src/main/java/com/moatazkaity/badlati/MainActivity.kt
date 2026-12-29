@@ -3,6 +3,7 @@ package com.moatazkaity.badlati
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -68,10 +69,16 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun BadlatiApp() {
     var screen by remember { mutableStateOf(Screen.CALENDAR) }
+    var previousScreen by remember { mutableStateOf(Screen.CALENDAR) }
+    var garmentTypes by remember { mutableStateOf(listOf("جاكيت","صدرية","شميز","بنطلون","جزمة")) }
+    var garmentColors by remember { mutableStateOf(listOf("أسود","كحلي","رمادي","أبيض","بني","بيج","زيتي","خمري","أزرق")) }
+    var garmentSizes by remember { mutableStateOf(listOf("XS","S","M","L","XL","XXL","XXXL","36","38","40","42","44","46","48","50","52","54","56","58","60","مقاس موحد")) }
     var month by remember { mutableStateOf(YearMonth.now()) }
     var selected by remember { mutableStateOf(LocalDate.now()) }
     var bookings by remember { mutableStateOf(listOf<Booking>()) }
     var nextId by remember { mutableLongStateOf(1L) }
+    BackHandler(enabled = screen == Screen.ADD) { screen = previousScreen }
+    fun openAdd() { previousScreen = screen; screen = Screen.ADD }
 
     MaterialTheme(colorScheme = lightColorScheme(primary = Navy, secondary = Gold, background = Cream)) {
         Scaffold(
@@ -88,7 +95,7 @@ private fun BadlatiApp() {
                     entries.forEach { (target, icon) ->
                         NavigationBarItem(
                             selected = screen == target,
-                            onClick = { screen = target },
+                            onClick = { if (target == Screen.ADD) openAdd() else screen = target },
                             icon = { Icon(icon, contentDescription = target.label) },
                             label = { Text(target.label, fontSize = 10.sp) },
                             colors = NavigationBarItemDefaults.colors(
@@ -103,7 +110,7 @@ private fun BadlatiApp() {
             },
             floatingActionButton = {
                 if (screen == Screen.CALENDAR || screen == Screen.BOOKINGS) {
-                    FloatingActionButton(onClick = { screen = Screen.ADD }, containerColor = Gold, contentColor = Navy) {
+                    FloatingActionButton(onClick = { openAdd() }, containerColor = Gold, contentColor = Navy) {
                         Icon(Icons.Default.Add, contentDescription = "إضافة حجز")
                     }
                 }
@@ -118,15 +125,19 @@ private fun BadlatiApp() {
                 Spacer(Modifier.height(14.dp))
                 when (screen) {
                     Screen.CALENDAR -> CalendarScreen(month, { month = it }, selected, { selected = it }, bookings)
-                    Screen.BOOKINGS -> BookingsScreen(bookings)
+                    Screen.BOOKINGS -> BookingsScreen(bookings, onDelete = { id -> bookings = bookings.filterNot { it.id == id } })
                     Screen.ADD -> AddBookingScreen(
+                        garmentTypes = garmentTypes, garmentColors = garmentColors, garmentSizes = garmentSizes,
                         onSave = { name, phone, pickup, due, amount, paid, pieces ->
                             bookings = bookings + Booking(nextId++, name, phone, pickup, due, amount, paid, pieces)
                             screen = Screen.BOOKINGS
                         }
                     )
                     Screen.REPORTS -> ReportsScreen(bookings)
-                    Screen.SETTINGS -> SettingsScreen()
+                    Screen.SETTINGS -> SettingsScreen(
+                        types=garmentTypes, colors=garmentColors, sizes=garmentSizes,
+                        onTypes={garmentTypes=it}, onColors={garmentColors=it}, onSizes={garmentSizes=it}
+                    )
                 }
             }
         }
@@ -179,7 +190,7 @@ private fun CalendarScreen(
 }
 
 @Composable
-private fun BookingsScreen(bookings: List<Booking>) {
+private fun BookingsScreen(bookings: List<Booking>, onDelete: (Long)->Unit) {
     var query by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf("الكل") }
     OutlinedTextField(query, { query = it }, modifier=Modifier.fillMaxWidth(), label={Text("بحث بالاسم أو الهاتف")}, singleLine=true)
@@ -200,7 +211,14 @@ private fun BookingsScreen(bookings: List<Booking>) {
         }
     }
     if(filtered.isEmpty()) EmptyState("لا توجد حجوزات مطابقة")
-    else LazyColumn(verticalArrangement=Arrangement.spacedBy(8.dp)) { items(filtered) { BookingCard(it) } }
+    else LazyColumn(verticalArrangement=Arrangement.spacedBy(8.dp)) { items(filtered) { booking ->
+        Card(colors=CardDefaults.cardColors(containerColor=Color.White)) {
+            Column(Modifier.fillMaxWidth().padding(8.dp)) {
+                BookingCard(booking)
+                TextButton(onClick={onDelete(booking.id)}, modifier=Modifier.align(Alignment.End)) { Text("حذف الحجز", color=Color.Red) }
+            }
+        }
+    } }
 }
 
 @Composable
@@ -218,7 +236,7 @@ private fun BookingCard(b: Booking) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AddBookingScreen(onSave: (String,String,LocalDate,LocalDate,Int,Int,List<GarmentPiece>)->Unit) {
+private fun AddBookingScreen(garmentTypes: List<String>, garmentColors: List<String>, garmentSizes: List<String>, onSave: (String,String,LocalDate,LocalDate,Int,Int,List<GarmentPiece>)->Unit) {
     var name by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
     var amount by remember { mutableStateOf(TextFieldValue("")) }
@@ -248,7 +266,7 @@ private fun AddBookingScreen(onSave: (String,String,LocalDate,LocalDate,Int,Int,
         Box {
             OutlinedButton(onClick={showTypes=true}, modifier=Modifier.fillMaxWidth()) { Text("نوع القطعة: $pieceType  ▾") }
             DropdownMenu(expanded=showTypes, onDismissRequest={showTypes=false}) {
-                listOf("جاكيت","صدرية","شميز","بنطلون","جزمة").forEach { type ->
+                garmentTypes.forEach { type ->
                     DropdownMenuItem(text={Text(type)}, onClick={ pieceType=type; showTypes=false })
                 }
             }
@@ -258,7 +276,7 @@ private fun AddBookingScreen(onSave: (String,String,LocalDate,LocalDate,Int,Int,
                 Text(if (pieceColor.isBlank()) "اختر اللون" else "اللون: $pieceColor")
             }
             DropdownMenu(expanded=showColors, onDismissRequest={showColors=false}) {
-                listOf("أسود","كحلي","رمادي","أبيض","بني","بيج","زيتي","خمري","أزرق","أخرى").forEach { color ->
+                garmentColors.forEach { color ->
                     DropdownMenuItem(text={Text(color)}, onClick={ pieceColor=color; showColors=false })
                 }
             }
@@ -268,7 +286,7 @@ private fun AddBookingScreen(onSave: (String,String,LocalDate,LocalDate,Int,Int,
                 Text(if (pieceSize.isBlank()) "اختر المقاس" else "المقاس: $pieceSize")
             }
             DropdownMenu(expanded=showSizes, onDismissRequest={showSizes=false}) {
-                listOf("XS","S","M","L","XL","XXL","XXXL","36","38","40","42","44","46","48","50","52","54","56","58","60","مقاس موحد","أخرى").forEach { size ->
+                garmentSizes.forEach { size ->
                     DropdownMenuItem(text={Text(size)}, onClick={ pieceSize=size; showSizes=false })
                 }
             }
@@ -353,15 +371,35 @@ private fun ReportsScreen(bookings: List<Booking>) {
 }
 
 @Composable
-private fun SettingsScreen() {
-    Column(verticalArrangement=Arrangement.spacedBy(10.dp)) {
-        Text("الإعدادات", color=Navy, fontWeight=FontWeight.Bold, fontSize=20.sp)
-        listOf("بيانات المحل", "أنواع القطع والمقاسات", "النسخ الاحتياطي والاستعادة", "تصدير Excel", "المظهر والألوان", "حول التطبيق").forEach {
-            Card(colors=CardDefaults.cardColors(containerColor=Color.White)) {
-                Text(it, modifier=Modifier.fillMaxWidth().clickable { }.padding(16.dp), color=Navy)
+private fun SettingsScreen(
+    types: List<String>, colors: List<String>, sizes: List<String>,
+    onTypes: (List<String>)->Unit, onColors: (List<String>)->Unit, onSizes: (List<String>)->Unit
+) {
+    Column(verticalArrangement=Arrangement.spacedBy(12.dp)) {
+        Text("إدارة بيانات القطع", color=Navy, fontWeight=FontWeight.Bold, fontSize=20.sp)
+        ManageOptions("أنواع القطع", types, onTypes)
+        ManageOptions("الألوان", colors, onColors)
+        ManageOptions("المقاسات", sizes, onSizes)
+    }
+}
+
+@Composable
+private fun ManageOptions(title: String, values: List<String>, onChange: (List<String>)->Unit) {
+    var newValue by remember(title) { mutableStateOf("") }
+    Card(colors=CardDefaults.cardColors(containerColor=Color.White)) {
+        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement=Arrangement.spacedBy(6.dp)) {
+            Text(title, color=Navy, fontWeight=FontWeight.Bold)
+            Row(verticalAlignment=Alignment.CenterVertically) {
+                OutlinedTextField(newValue, {newValue=it}, modifier=Modifier.weight(1f), label={Text("إضافة خيار")}, singleLine=true)
+                TextButton(onClick={ if(newValue.isNotBlank() && newValue.trim() !in values) { onChange(values + newValue.trim()); newValue="" } }) { Text("إضافة") }
+            }
+            values.forEach { value ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment=Alignment.CenterVertically, horizontalArrangement=Arrangement.SpaceBetween) {
+                    Text(value, color=Navy)
+                    TextButton(onClick={onChange(values - value)}) { Text("حذف", color=Color.Red) }
+                }
             }
         }
-        Text("هذه عناصر المرحلة التأسيسية، وسيتم ربط إعداداتها في مراحل التطوير التالية.", color=Color.Gray, fontSize=12.sp)
     }
 }
 
