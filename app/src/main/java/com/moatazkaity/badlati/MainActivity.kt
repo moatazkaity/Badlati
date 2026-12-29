@@ -289,7 +289,7 @@ private fun AddBookingScreen(onSave: (String,String,LocalDate,LocalDate,Int,Int,
         MoneyInput(amount, { amount=it }, "قيمة التأجير")
         MoneyInput(paid, { paid=it }, "العربون / المدفوع")
         Button(
-            onClick=onSave(name,phone,pickup,due,amount.text.filter(Char::isDigit).toIntOrNull()?:0,paid.text.filter(Char::isDigit).toIntOrNull()?:0,pieces.toList()),
+            onClick={ onSave(name,phone,pickup,due,amount.text.filter(Char::isDigit).toIntOrNull()?:0,paid.text.filter(Char::isDigit).toIntOrNull()?:0,pieces.toList()) },
             enabled=name.isNotBlank() && amount.text.any(Char::isDigit) && !due.isBefore(pickup),
             modifier=Modifier.fillMaxWidth(), colors=ButtonDefaults.buttonColors(containerColor=Navy)
         ) { Text("حفظ الحجز") }
