@@ -201,6 +201,7 @@ private fun BookingCard(b: Booking) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AddBookingScreen(onSave: (String,String,LocalDate,LocalDate,Int,Int)->Unit) {
     var name by remember { mutableStateOf("") }
