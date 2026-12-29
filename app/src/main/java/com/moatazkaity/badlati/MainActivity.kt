@@ -109,7 +109,11 @@ private fun BadlatiApp() {
                 }
             }
         ) { padding ->
-            Column(Modifier.fillMaxSize().padding(padding).imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Column(
+                Modifier.fillMaxSize().padding(padding)
+                    .then(if (screen == Screen.ADD) Modifier.imePadding().verticalScroll(rememberScrollState()) else Modifier)
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+            ) {
                 Header()
                 Spacer(Modifier.height(14.dp))
                 when (screen) {
@@ -245,7 +249,7 @@ private fun AddBookingScreen(onSave: (String,String,LocalDate,LocalDate,Int,Int,
             OutlinedButton(onClick={showTypes=true}, modifier=Modifier.fillMaxWidth()) { Text("نوع القطعة: $pieceType  ▾") }
             DropdownMenu(expanded=showTypes, onDismissRequest={showTypes=false}) {
                 listOf("جاكيت","صدرية","شميز","بنطلون","جزمة").forEach { type ->
-                    DropdownMenuItem(text={Text(type)}, onClick={ { pieceType=type; showTypes=false } })
+                    DropdownMenuItem(text={Text(type)}, onClick={ pieceType=type; showTypes=false })
                 }
             }
         }
@@ -255,7 +259,7 @@ private fun AddBookingScreen(onSave: (String,String,LocalDate,LocalDate,Int,Int,
             }
             DropdownMenu(expanded=showColors, onDismissRequest={showColors=false}) {
                 listOf("أسود","كحلي","رمادي","أبيض","بني","بيج","زيتي","خمري","أزرق","أخرى").forEach { color ->
-                    DropdownMenuItem(text={Text(color)}, onClick={ { pieceColor=color; showColors=false } })
+                    DropdownMenuItem(text={Text(color)}, onClick={ pieceColor=color; showColors=false })
                 }
             }
         }
@@ -265,7 +269,7 @@ private fun AddBookingScreen(onSave: (String,String,LocalDate,LocalDate,Int,Int,
             }
             DropdownMenu(expanded=showSizes, onDismissRequest={showSizes=false}) {
                 listOf("XS","S","M","L","XL","XXL","XXXL","36","38","40","42","44","46","48","50","52","54","56","58","60","مقاس موحد","أخرى").forEach { size ->
-                    DropdownMenuItem(text={Text(size)}, onClick={ { pieceSize=size; showSizes=false } })
+                    DropdownMenuItem(text={Text(size)}, onClick={ pieceSize=size; showSizes=false })
                 }
             }
         }
