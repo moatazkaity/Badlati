@@ -35,12 +35,16 @@ jobs:
           BADLATI_STORE_PASSWORD: ${{ secrets.BADLATI_STORE_PASSWORD }}
           BADLATI_KEY_PASSWORD: ${{ secrets.BADLATI_KEY_PASSWORD }}
           BADLATI_KEY_ALIAS: ${{ secrets.BADLATI_KEY_ALIAS }}
-        run: gradle assembleRelease
+        run: |
+          gradle assembleRelease
+          echo "APK files produced:"
+          find app/build/outputs/apk -type f -name '*.apk' -print
 
       - name: Publish signed APK
         uses: softprops/action-gh-release@v2
         with:
           tag_name: badlati-build-${{ github.run_number }}
           name: Badlati build ${{ github.run_number }}
-          files: app/build/outputs/apk/release/app-release.apk
+          files: app/build/outputs/apk/release/*.apk
+          fail_on_unmatched_files: true
           make_latest: true
