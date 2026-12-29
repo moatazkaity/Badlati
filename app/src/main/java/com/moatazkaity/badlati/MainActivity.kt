@@ -4,31 +4,36 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Assessment
 import androidx.compose.material.icons.filled.ListAlt
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.LocalDate
@@ -39,22 +44,22 @@ import java.util.Locale
 private val Navy = Color(0xFF14243A)
 private val Gold = Color(0xFFC6A15B)
 private val Cream = Color(0xFFF6F3EC)
+private val DefaultGarment = Color(0xFF243B59)
 
 private enum class Screen(val label: String) {
-    CALENDAR("الرئيسية"), BOOKINGS("الحجوزات"), ADD("إضافة حجز"), REPORTS("التقارير"), SETTINGS("الإعدادات")
+    CALENDAR("الرئيسية"), BOOKINGS("الحجوزات"), ADD("إضافة حجز"),
+    REPORTS("التقارير"), SETTINGS("الإعدادات")
+}
+private enum class SettingsPage(val label: String) {
+    MENU("إدارة بيانات القطع"), TYPES("أنواع القطع"), COLORS("الألوان"), SIZES("المقاسات")
 }
 
 data class Booking(
-    val id: Long,
-    val name: String,
-    val phone: String,
-    val pickup: LocalDate,
-    val due: LocalDate,
-    val amount: Int,
-    val paid: Int,
+    val id: Long, val name: String, val phone: String,
+    val pickup: LocalDate, val due: LocalDate,
+    val amount: Int, val paid: Int,
     val pieces: List<GarmentPiece> = emptyList()
 )
-
 data class GarmentPiece(val type: String, val color: String, val size: String)
 
 class MainActivity : ComponentActivity() {
@@ -70,6 +75,7 @@ class MainActivity : ComponentActivity() {
 private fun BadlatiApp() {
     var screen by remember { mutableStateOf(Screen.CALENDAR) }
     var previousScreen by remember { mutableStateOf(Screen.CALENDAR) }
+    var settingsPage by remember { mutableStateOf(SettingsPage.MENU) }
     var garmentTypes by remember { mutableStateOf(listOf("جاكيت","صدرية","شميز","بنطلون","جزمة")) }
     var garmentColors by remember { mutableStateOf(listOf("أسود","كحلي","رمادي","أبيض","بني","بيج","زيتي","خمري","أزرق")) }
     var garmentSizes by remember { mutableStateOf(listOf("XS","S","M","L","XL","XXL","XXXL","36","38","40","42","44","46","48","50","52","54","56","58","60","مقاس موحد")) }
@@ -77,34 +83,39 @@ private fun BadlatiApp() {
     var selected by remember { mutableStateOf(LocalDate.now()) }
     var bookings by remember { mutableStateOf(listOf<Booking>()) }
     var nextId by remember { mutableLongStateOf(1L) }
-    BackHandler(enabled = screen == Screen.ADD) { screen = previousScreen }
+
+    BackHandler(enabled = screen == Screen.ADD || (screen == Screen.SETTINGS && settingsPage != SettingsPage.MENU)) {
+        if (screen == Screen.ADD) screen = previousScreen else settingsPage = SettingsPage.MENU
+    }
     fun openAdd() { previousScreen = screen; screen = Screen.ADD }
 
     MaterialTheme(colorScheme = lightColorScheme(primary = Navy, secondary = Gold, background = Cream)) {
         Scaffold(
             containerColor = Cream,
             bottomBar = {
-                if (screen != Screen.ADD) NavigationBar(containerColor = Navy, contentColor = Color.White) {
-                    val entries = listOf(
-                        Screen.CALENDAR to Icons.Default.CalendarMonth,
-                        Screen.BOOKINGS to Icons.Default.ListAlt,
-                        Screen.ADD to Icons.Default.Add,
-                        Screen.REPORTS to Icons.Default.Assessment,
-                        Screen.SETTINGS to Icons.Default.Settings
-                    )
-                    entries.forEach { (target, icon) ->
-                        NavigationBarItem(
-                            selected = screen == target,
-                            onClick = { if (target == Screen.ADD) openAdd() else screen = target },
-                            icon = { Icon(icon, contentDescription = target.label) },
-                            label = { Text(target.label, fontSize = 10.sp) },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = Gold, selectedTextColor = Gold,
-                                indicatorColor = Navy.copy(alpha = .25f),
-                                unselectedIconColor = Color.White.copy(alpha = .75f),
-                                unselectedTextColor = Color.White.copy(alpha = .75f)
-                            )
+                if (screen != Screen.ADD && !(screen == Screen.SETTINGS && settingsPage != SettingsPage.MENU)) {
+                    NavigationBar(containerColor = Navy, contentColor = Color.White) {
+                        val entries = listOf(
+                            Screen.CALENDAR to Icons.Default.CalendarMonth,
+                            Screen.BOOKINGS to Icons.Default.ListAlt,
+                            Screen.ADD to Icons.Default.Add,
+                            Screen.REPORTS to Icons.Default.Assessment,
+                            Screen.SETTINGS to Icons.Default.Settings
                         )
+                        entries.forEach { (target, icon) ->
+                            NavigationBarItem(
+                                selected = screen == target,
+                                onClick = { if (target == Screen.ADD) openAdd() else { screen = target; settingsPage = SettingsPage.MENU } },
+                                icon = { Icon(icon, contentDescription = target.label) },
+                                label = { Text(target.label, fontSize = 10.sp) },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = Gold, selectedTextColor = Gold,
+                                    indicatorColor = Navy.copy(alpha = .25f),
+                                    unselectedIconColor = Color.White.copy(alpha = .75f),
+                                    unselectedTextColor = Color.White.copy(alpha = .75f)
+                                )
+                            )
+                        }
                     }
                 }
             },
@@ -118,7 +129,7 @@ private fun BadlatiApp() {
         ) { padding ->
             Column(
                 Modifier.fillMaxSize().padding(padding)
-                    .then(if (screen == Screen.ADD) Modifier.imePadding().verticalScroll(rememberScrollState()) else Modifier)
+                    .then(if (screen == Screen.ADD || (screen == Screen.SETTINGS && settingsPage != SettingsPage.MENU)) Modifier.imePadding().verticalScroll(rememberScrollState()) else Modifier)
                     .padding(horizontal = 16.dp, vertical = 12.dp)
             ) {
                 Header()
@@ -127,7 +138,7 @@ private fun BadlatiApp() {
                     Screen.CALENDAR -> CalendarScreen(month, { month = it }, selected, { selected = it }, bookings)
                     Screen.BOOKINGS -> BookingsScreen(bookings, onDelete = { id -> bookings = bookings.filterNot { it.id == id } })
                     Screen.ADD -> AddBookingScreen(
-                        garmentTypes = garmentTypes, garmentColors = garmentColors, garmentSizes = garmentSizes,
+                        garmentTypes, garmentColors, garmentSizes,
                         onSave = { name, phone, pickup, due, amount, paid, pieces ->
                             bookings = bookings + Booking(nextId++, name, phone, pickup, due, amount, paid, pieces)
                             screen = Screen.BOOKINGS
@@ -135,8 +146,9 @@ private fun BadlatiApp() {
                     )
                     Screen.REPORTS -> ReportsScreen(bookings)
                     Screen.SETTINGS -> SettingsScreen(
-                        types=garmentTypes, colors=garmentColors, sizes=garmentSizes,
-                        onTypes={garmentTypes=it}, onColors={garmentColors=it}, onSizes={garmentSizes=it}
+                        page = settingsPage, onPage = { settingsPage = it },
+                        types = garmentTypes, colors = garmentColors, sizes = garmentSizes,
+                        onTypes = { garmentTypes = it }, onColors = { garmentColors = it }, onSizes = { garmentSizes = it }
                     )
                 }
             }
@@ -153,11 +165,7 @@ private fun Header() {
 }
 
 @Composable
-private fun CalendarScreen(
-    month: YearMonth, onMonth: (YearMonth) -> Unit,
-    selected: LocalDate, onSelected: (LocalDate) -> Unit,
-    bookings: List<Booking>
-) {
+private fun CalendarScreen(month: YearMonth, onMonth: (YearMonth) -> Unit, selected: LocalDate, onSelected: (LocalDate) -> Unit, bookings: List<Booking>) {
     val fmt = DateTimeFormatter.ofPattern("MMMM yyyy", Locale("ar"))
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         Text("‹", fontSize = 30.sp, color = Navy, modifier = Modifier.clickable { onMonth(month.minusMonths(1)) })
@@ -186,7 +194,7 @@ private fun CalendarScreen(
     Text("حجوزات اليوم: $selected", color=Navy, fontWeight=FontWeight.Bold)
     val daily = bookings.filter { !selected.isBefore(it.pickup) && !selected.isAfter(it.due) }
     if (daily.isEmpty()) EmptyState("لا توجد حجوزات في هذا اليوم")
-    else LazyColumn(verticalArrangement=Arrangement.spacedBy(8.dp)) { items(daily) { BookingCard(it) } }
+    else daily.forEach { BookingCard(it) }
 }
 
 @Composable
@@ -195,41 +203,50 @@ private fun BookingsScreen(bookings: List<Booking>, onDelete: (Long)->Unit) {
     var filter by remember { mutableStateOf("الكل") }
     OutlinedTextField(query, { query = it }, modifier=Modifier.fillMaxWidth(), label={Text("بحث بالاسم أو الهاتف")}, singleLine=true)
     Spacer(Modifier.height(8.dp))
-    Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-        listOf("الكل", "قادمة", "نشطة", "منتهية").forEach { label ->
-            FilterChip(selected=filter==label, onClick={filter=label}, label={Text(label)})
+    Row(Modifier.fillMaxWidth(), horizontalArrangement=Arrangement.spacedBy(5.dp)) {
+        listOf("الكل", "الأسبوع القادم", "الشهر القادم", "منتهية").forEach { label ->
+            FilterChip(selected=filter==label, onClick={filter=label}, label={Text(label, fontSize=11.sp)}, modifier=Modifier.weight(1f))
         }
     }
     val today = LocalDate.now()
-    val filtered = bookings.filter {
-        (it.name.contains(query, true) || it.phone.contains(query)) &&
+    val nextWeekEnd = today.plusDays(7)
+    val nextMonth = YearMonth.from(today).plusMonths(1)
+    val filtered = bookings.filter { b ->
+        (b.name.contains(query, true) || b.phone.contains(query)) &&
         when(filter) {
-            "قادمة" -> it.pickup.isAfter(today)
-            "نشطة" -> !today.isBefore(it.pickup) && !today.isAfter(it.due)
-            "منتهية" -> it.due.isBefore(today)
+            "الأسبوع القادم" -> !b.pickup.isBefore(today.plusDays(1)) && !b.pickup.isAfter(nextWeekEnd)
+            "الشهر القادم" -> YearMonth.from(b.pickup) == nextMonth
+            "منتهية" -> b.due.isBefore(today)
             else -> true
         }
     }
     if(filtered.isEmpty()) EmptyState("لا توجد حجوزات مطابقة")
-    else LazyColumn(verticalArrangement=Arrangement.spacedBy(8.dp)) { items(filtered) { booking ->
-        Card(colors=CardDefaults.cardColors(containerColor=Color.White)) {
-            Column(Modifier.fillMaxWidth().padding(8.dp)) {
-                BookingCard(booking)
-                TextButton(onClick={onDelete(booking.id)}, modifier=Modifier.align(Alignment.End)) { Text("حذف الحجز", color=Color.Red) }
+    else LazyColumn(verticalArrangement=Arrangement.spacedBy(8.dp)) {
+        items(filtered, key={it.id}) { booking ->
+            Card(colors=CardDefaults.cardColors(containerColor=Color.White)) {
+                Column(Modifier.fillMaxWidth().padding(8.dp)) {
+                    BookingCard(booking)
+                    TextButton(onClick={onDelete(booking.id)}, modifier=Modifier.align(Alignment.End)) { Text("حذف الحجز", color=Color.Red) }
+                }
             }
         }
-    } }
+    }
 }
 
 @Composable
 private fun BookingCard(b: Booking) {
     Card(colors=CardDefaults.cardColors(containerColor=Color.White), shape=RoundedCornerShape(14.dp)) {
-        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement=Arrangement.spacedBy(4.dp)) {
-            Text(b.name, color=Navy, fontWeight=FontWeight.Bold, fontSize=17.sp)
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement=Arrangement.spacedBy(6.dp)) {
+            Text(b.name, color=Navy, fontWeight=FontWeight.Bold, fontSize=19.sp)
+            b.pieces.forEach { piece ->
+                Row(verticalAlignment=Alignment.CenterVertically, horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                    GarmentIcon(piece.type, garmentColor(piece.color), Modifier.size(38.dp))
+                    Text("${piece.type}  •  ${piece.color}  •  ${piece.size}", color=Navy, fontWeight=FontWeight.SemiBold, fontSize=17.sp)
+                }
+            }
             Text("الهاتف: ${b.phone.ifBlank { "غير مسجل" }}", color=Color.Gray, fontSize=12.sp)
-            Text("الاستلام: ${b.pickup}   •   الإرجاع: ${b.due}", color=Color.Gray, fontSize=12.sp)
-            if (b.pieces.isNotEmpty()) Text("القطع: " + b.pieces.joinToString("، ") { "${it.type} (${it.color} / ${it.size})" }, color=Color.Gray, fontSize=12.sp)
-            Text("القيمة: ${money(b.amount)}  •  المدفوع: ${money(b.paid)}  •  المتبقي: ${money(b.amount-b.paid)}", color=Navy)
+            Text("الاستلام: ${dateText(b.pickup)}   •   الإرجاع: ${dateText(b.due)}", color=Color.Gray, fontSize=12.sp)
+            Text("القيمة: ${money(b.amount)}  •  المدفوع: ${money(b.paid)}  •  المتبقي: ${money(b.amount-b.paid)}", color=Navy, fontWeight=FontWeight.Bold, fontSize=16.sp)
         }
     }
 }
@@ -246,7 +263,7 @@ private fun AddBookingScreen(garmentTypes: List<String>, garmentColors: List<Str
     var pickDate by remember { mutableStateOf(false) }
     var dueDate by remember { mutableStateOf(false) }
     val pieces = remember { mutableStateListOf<GarmentPiece>() }
-    var pieceType by remember { mutableStateOf("جاكيت") }
+    var pieceType by remember { mutableStateOf(garmentTypes.firstOrNull() ?: "جاكيت") }
     var pieceColor by remember { mutableStateOf("") }
     var pieceSize by remember { mutableStateOf("") }
     var showTypes by remember { mutableStateOf(false) }
@@ -259,36 +276,39 @@ private fun AddBookingScreen(garmentTypes: List<String>, garmentColors: List<Str
         OutlinedTextField(phone, {phone=it}, modifier=Modifier.fillMaxWidth(), label={Text("رقم الهاتف")}, singleLine=true, keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Phone))
         OutlinedButton(onClick={pickDate=true}, modifier=Modifier.fillMaxWidth()) { Text("موعد الاستلام: ${dateText(pickup)}") }
         OutlinedButton(onClick={dueDate=true}, modifier=Modifier.fillMaxWidth()) { Text("موعد الإرجاع: ${dateText(due)}") }
-
         Divider()
         Text("قطع الحجز", color=Navy, fontSize=18.sp, fontWeight=FontWeight.Bold)
-        Text("يمكن إضافة أكثر من قطعة، وحتى تكرار النوع نفسه.", color=Color.Gray, fontSize=12.sp)
         Box {
-            OutlinedButton(onClick={showTypes=true}, modifier=Modifier.fillMaxWidth()) { Text("نوع القطعة: $pieceType  ▾") }
-            DropdownMenu(expanded=showTypes, onDismissRequest={showTypes=false}) {
-                garmentTypes.forEach { type ->
-                    DropdownMenuItem(text={Text(type)}, onClick={ pieceType=type; showTypes=false })
+            OutlinedButton(onClick={showTypes=true}, modifier=Modifier.fillMaxWidth()) {
+                Row(verticalAlignment=Alignment.CenterVertically, horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                    GarmentIcon(pieceType, DefaultGarment, Modifier.size(28.dp))
+                    Text("نوع القطعة: $pieceType  ▾")
                 }
+            }
+            DropdownMenu(expanded=showTypes, onDismissRequest={showTypes=false}) {
+                garmentTypes.forEach { type -> DropdownMenuItem(text={Text(type)}, onClick={ pieceType=type; showTypes=false }) }
             }
         }
         Box {
             OutlinedButton(onClick={showColors=true}, modifier=Modifier.fillMaxWidth()) {
-                Text(if (pieceColor.isBlank()) "اختر اللون" else "اللون: $pieceColor")
+                Row(verticalAlignment=Alignment.CenterVertically, horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                    GarmentIcon(pieceType, if(pieceColor.isBlank()) DefaultGarment else garmentColor(pieceColor), Modifier.size(28.dp))
+                    Text(if (pieceColor.isBlank()) "اختر اللون" else "اللون: $pieceColor")
+                }
             }
             DropdownMenu(expanded=showColors, onDismissRequest={showColors=false}) {
                 garmentColors.forEach { color ->
-                    DropdownMenuItem(text={Text(color)}, onClick={ pieceColor=color; showColors=false })
+                    DropdownMenuItem(
+                        text={ Row(verticalAlignment=Alignment.CenterVertically) { Box(Modifier.size(14.dp).background(garmentColor(color), RoundedCornerShape(4.dp))); Spacer(Modifier.width(8.dp)); Text(color) } },
+                        onClick={ pieceColor=color; showColors=false }
+                    )
                 }
             }
         }
         Box {
-            OutlinedButton(onClick={showSizes=true}, modifier=Modifier.fillMaxWidth()) {
-                Text(if (pieceSize.isBlank()) "اختر المقاس" else "المقاس: $pieceSize")
-            }
+            OutlinedButton(onClick={showSizes=true}, modifier=Modifier.fillMaxWidth()) { Text(if (pieceSize.isBlank()) "اختر المقاس" else "المقاس: $pieceSize") }
             DropdownMenu(expanded=showSizes, onDismissRequest={showSizes=false}) {
-                garmentSizes.forEach { size ->
-                    DropdownMenuItem(text={Text(size)}, onClick={ pieceSize=size; showSizes=false })
-                }
+                garmentSizes.forEach { size -> DropdownMenuItem(text={Text(size)}, onClick={ pieceSize=size; showSizes=false }) }
             }
         }
         OutlinedButton(
@@ -296,16 +316,13 @@ private fun AddBookingScreen(garmentTypes: List<String>, garmentColors: List<Str
             enabled=pieceColor.isNotBlank() && pieceSize.isNotBlank(),
             modifier=Modifier.fillMaxWidth()
         ) { Text("＋ إضافة القطعة") }
-
         pieces.forEachIndexed { index, piece ->
-            Card(colors=CardDefaults.cardColors(containerColor=Color.White)) {
-                Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment=Alignment.CenterVertically, horizontalArrangement=Arrangement.SpaceBetween) {
-                    Text("${piece.type} • ${piece.color} • ${piece.size}", color=Navy, modifier=Modifier.weight(1f))
-                    TextButton(onClick={pieces.removeAt(index)}) { Text("حذف", color=Color.Red) }
-                }
+            Row(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(10.dp)).padding(8.dp), verticalAlignment=Alignment.CenterVertically) {
+                GarmentIcon(piece.type, garmentColor(piece.color), Modifier.size(34.dp))
+                Text("${piece.type} • ${piece.color} • ${piece.size}", color=Navy, modifier=Modifier.weight(1f))
+                TextButton(onClick={pieces.removeAt(index)}) { Text("حذف", color=Color.Red) }
             }
         }
-
         Divider()
         Text("المبالغ", color=Navy, fontSize=18.sp, fontWeight=FontWeight.Bold)
         MoneyInput(amount, { amount=it }, "قيمة التأجير")
@@ -316,7 +333,6 @@ private fun AddBookingScreen(garmentTypes: List<String>, garmentColors: List<Str
             modifier=Modifier.fillMaxWidth(), colors=ButtonDefaults.buttonColors(containerColor=Navy)
         ) { Text("حفظ الحجز") }
     }
-
     val pickupState = rememberDatePickerState(initialSelectedDateMillis=pickup.toEpochDay()*86400000)
     val dueState = rememberDatePickerState(initialSelectedDateMillis=due.toEpochDay()*86400000)
     if(pickDate) DatePickerDialog(
@@ -332,6 +348,64 @@ private fun AddBookingScreen(garmentTypes: List<String>, garmentColors: List<Str
 }
 
 @Composable
+private fun GarmentIcon(type: String, tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        val path = Path()
+        when (type) {
+            "جاكيت" -> {
+                path.moveTo(w*.32f,h*.12f); path.lineTo(w*.18f,h*.22f); path.lineTo(w*.05f,h*.52f)
+                path.lineTo(w*.22f,h*.62f); path.lineTo(w*.29f,h*.43f); path.lineTo(w*.29f,h*.91f)
+                path.lineTo(w*.71f,h*.91f); path.lineTo(w*.71f,h*.43f); path.lineTo(w*.78f,h*.62f)
+                path.lineTo(w*.95f,h*.52f); path.lineTo(w*.82f,h*.22f); path.lineTo(w*.68f,h*.12f)
+                path.lineTo(w*.58f,h*.25f); path.lineTo(w*.5f,h*.18f); path.lineTo(w*.42f,h*.25f); path.close()
+            }
+            "صدرية" -> {
+                path.moveTo(w*.32f,h*.12f); path.lineTo(w*.18f,h*.25f); path.lineTo(w*.27f,h*.9f)
+                path.lineTo(w*.73f,h*.9f); path.lineTo(w*.82f,h*.25f); path.lineTo(w*.68f,h*.12f)
+                path.lineTo(w*.58f,h*.3f); path.lineTo(w*.5f,h*.22f); path.lineTo(w*.42f,h*.3f); path.close()
+            }
+            "شميز" -> {
+                path.moveTo(w*.3f,h*.12f); path.lineTo(w*.16f,h*.22f); path.lineTo(w*.04f,h*.5f)
+                path.lineTo(w*.2f,h*.6f); path.lineTo(w*.29f,h*.42f); path.lineTo(w*.29f,h*.92f)
+                path.lineTo(w*.71f,h*.92f); path.lineTo(w*.71f,h*.42f); path.lineTo(w*.8f,h*.6f)
+                path.lineTo(w*.96f,h*.5f); path.lineTo(w*.84f,h*.22f); path.lineTo(w*.7f,h*.12f)
+                path.lineTo(w*.58f,h*.25f); path.lineTo(w*.5f,h*.18f); path.lineTo(w*.42f,h*.25f); path.close()
+            }
+            "بنطلون" -> {
+                path.moveTo(w*.22f,h*.12f); path.lineTo(w*.78f,h*.12f); path.lineTo(w*.74f,h*.9f)
+                path.lineTo(w*.55f,h*.9f); path.lineTo(w*.5f,h*.48f); path.lineTo(w*.45f,h*.9f)
+                path.lineTo(w*.26f,h*.9f); path.close()
+            }
+            else -> {
+                path.moveTo(w*.12f,h*.58f); path.lineTo(w*.23f,h*.42f); path.lineTo(w*.48f,h*.42f)
+                path.lineTo(w*.62f,h*.55f); path.lineTo(w*.9f,h*.62f); path.lineTo(w*.9f,h*.82f)
+                path.lineTo(w*.12f,h*.82f); path.close()
+            }
+        }
+        drawPath(path, tint)
+        drawPath(path, Navy.copy(alpha=.35f), style=Stroke(width=(w*.035f).coerceAtLeast(1f)))
+        if (type == "جاكيت" || type == "شميز") {
+            drawLine(Color.White.copy(alpha=.8f), Offset(w*.5f,h*.24f), Offset(w*.5f,h*.87f), strokeWidth=(w*.025f).coerceAtLeast(1f))
+        }
+    }
+}
+
+private fun garmentColor(name: String): Color = when(name.trim()) {
+    "أسود" -> Color(0xFF242424)
+    "كحلي" -> Color(0xFF243B59)
+    "رمادي" -> Color(0xFF858585)
+    "أبيض" -> Color(0xFFF5F5F2)
+    "بني" -> Color(0xFF795548)
+    "بيج" -> Color(0xFFD8C3A5)
+    "زيتي" -> Color(0xFF66734B)
+    "خمري" -> Color(0xFF7B263B)
+    "أزرق" -> Color(0xFF2874B8)
+    else -> DefaultGarment
+}
+
+@Composable
 private fun MoneyInput(value: TextFieldValue, onValue: (TextFieldValue)->Unit, label: String) {
     OutlinedTextField(
         value=value,
@@ -339,23 +413,77 @@ private fun MoneyInput(value: TextFieldValue, onValue: (TextFieldValue)->Unit, l
             val digitsBeforeCursor = incoming.text.take(incoming.selection.start).count(Char::isDigit)
             val digits = incoming.text.filter(Char::isDigit)
             val formatted = digits.reversed().chunked(3).joinToString(",").reversed()
-            var cursor=0
-            var seen=0
-            while(cursor<formatted.length && seen<digitsBeforeCursor) {
-                if(formatted[cursor].isDigit()) seen++
-                cursor++
-            }
+            var cursor=0; var seen=0
+            while(cursor<formatted.length && seen<digitsBeforeCursor) { if(formatted[cursor].isDigit()) seen++; cursor++ }
             onValue(TextFieldValue(formatted, TextRange(cursor)))
         },
-        modifier=Modifier.fillMaxWidth(),
-        label={Text(label)},
-        singleLine=true,
+        modifier=Modifier.fillMaxWidth(), label={Text(label)}, singleLine=true,
         keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number)
     )
 }
 
-private fun dateText(date: LocalDate): String =
-    "%02d-%02d-%04d".format(Locale.US, date.dayOfMonth, date.monthValue, date.year)
+@Composable
+private fun SettingsScreen(
+    page: SettingsPage, onPage: (SettingsPage)->Unit,
+    types: List<String>, colors: List<String>, sizes: List<String>,
+    onTypes: (List<String>)->Unit, onColors: (List<String>)->Unit, onSizes: (List<String>)->Unit
+) {
+    if (page == SettingsPage.MENU) {
+        Text("إدارة بيانات القطع", color=Navy, fontWeight=FontWeight.Bold, fontSize=20.sp)
+        Spacer(Modifier.height(12.dp))
+        listOf(SettingsPage.TYPES, SettingsPage.COLORS, SettingsPage.SIZES).forEach { item ->
+            Card(
+                modifier=Modifier.fillMaxWidth().padding(vertical=4.dp).clickable { onPage(item) },
+                colors=CardDefaults.cardColors(containerColor=Color.White),
+                shape=RoundedCornerShape(12.dp)
+            ) {
+                Row(Modifier.fillMaxWidth().padding(horizontal=14.dp, vertical=13.dp), horizontalArrangement=Arrangement.SpaceBetween, verticalAlignment=Alignment.CenterVertically) {
+                    Text(item.label, color=Navy, fontWeight=FontWeight.SemiBold, fontSize=15.sp)
+                    Text("‹", color=Gold, fontSize=24.sp)
+                }
+            }
+        }
+    } else {
+        Row(Modifier.fillMaxWidth(), verticalAlignment=Alignment.CenterVertically) {
+            IconButton(onClick={onPage(SettingsPage.MENU)}) { Icon(Icons.Default.ArrowBack, contentDescription="رجوع", tint=Navy) }
+            Text(page.label, color=Navy, fontWeight=FontWeight.Bold, fontSize=19.sp)
+        }
+        Spacer(Modifier.height(6.dp))
+        when(page) {
+            SettingsPage.TYPES -> ManageOptions("إضافة نوع قطعة", types, onTypes)
+            SettingsPage.COLORS -> ManageOptions("إضافة لون", colors, onColors, true)
+            SettingsPage.SIZES -> ManageOptions("إضافة مقاس", sizes, onSizes)
+            else -> Unit
+        }
+    }
+}
+
+@Composable
+private fun ManageOptions(title: String, values: List<String>, onChange: (List<String>)->Unit, showSwatch: Boolean = false) {
+    var newValue by remember(title) { mutableStateOf("") }
+    Column(Modifier.fillMaxWidth(), verticalArrangement=Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment=Alignment.CenterVertically, horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(newValue, {newValue=it}, modifier=Modifier.weight(1f), label={Text(title)}, singleLine=true)
+            Button(
+                onClick={ if(newValue.isNotBlank() && newValue.trim() !in values) { onChange(values + newValue.trim()); newValue="" } },
+                colors=ButtonDefaults.buttonColors(containerColor=Navy),
+                contentPadding=PaddingValues(horizontal=12.dp, vertical=10.dp)
+            ) { Text("إضافة") }
+        }
+        Card(colors=CardDefaults.cardColors(containerColor=Color.White), shape=RoundedCornerShape(12.dp)) {
+            Column(Modifier.fillMaxWidth().heightIn(max=440.dp).verticalScroll(rememberScrollState()).padding(horizontal=12.dp, vertical=4.dp)) {
+                values.forEach { value ->
+                    Row(Modifier.fillMaxWidth().padding(vertical=3.dp), verticalAlignment=Alignment.CenterVertically) {
+                        if(showSwatch) Box(Modifier.size(17.dp).background(garmentColor(value), RoundedCornerShape(5.dp)))
+                        Text(value, color=Navy, fontSize=14.sp, modifier=Modifier.weight(1f))
+                        TextButton(onClick={onChange(values - value)}) { Text("حذف", color=Color(0xFFB3261E), fontSize=12.sp) }
+                    }
+                    HorizontalDivider(color=Cream)
+                }
+            }
+        }
+    }
+}
 
 @Composable
 private fun ReportsScreen(bookings: List<Booking>) {
@@ -369,53 +497,18 @@ private fun ReportsScreen(bookings: List<Booking>) {
         SummaryCard("عدد الحجوزات", bookings.size.toString())
     }
 }
-
-@Composable
-private fun SettingsScreen(
-    types: List<String>, colors: List<String>, sizes: List<String>,
-    onTypes: (List<String>)->Unit, onColors: (List<String>)->Unit, onSizes: (List<String>)->Unit
-) {
-    Column(verticalArrangement=Arrangement.spacedBy(12.dp)) {
-        Text("إدارة بيانات القطع", color=Navy, fontWeight=FontWeight.Bold, fontSize=20.sp)
-        ManageOptions("أنواع القطع", types, onTypes)
-        ManageOptions("الألوان", colors, onColors)
-        ManageOptions("المقاسات", sizes, onSizes)
-    }
-}
-
-@Composable
-private fun ManageOptions(title: String, values: List<String>, onChange: (List<String>)->Unit) {
-    var newValue by remember(title) { mutableStateOf("") }
-    Card(colors=CardDefaults.cardColors(containerColor=Color.White)) {
-        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement=Arrangement.spacedBy(6.dp)) {
-            Text(title, color=Navy, fontWeight=FontWeight.Bold)
-            Row(verticalAlignment=Alignment.CenterVertically) {
-                OutlinedTextField(newValue, {newValue=it}, modifier=Modifier.weight(1f), label={Text("إضافة خيار")}, singleLine=true)
-                TextButton(onClick={ if(newValue.isNotBlank() && newValue.trim() !in values) { onChange(values + newValue.trim()); newValue="" } }) { Text("إضافة") }
-            }
-            values.forEach { value ->
-                Row(Modifier.fillMaxWidth(), verticalAlignment=Alignment.CenterVertically, horizontalArrangement=Arrangement.SpaceBetween) {
-                    Text(value, color=Navy)
-                    TextButton(onClick={onChange(values - value)}) { Text("حذف", color=Color.Red) }
-                }
-            }
-        }
-    }
-}
-
 @Composable
 private fun SummaryCard(label: String, value: String) {
     Card(colors=CardDefaults.cardColors(containerColor=Color.White)) {
-        Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement=Arrangement.SpaceBetween) {
-            Text(label, color=Color.Gray)
+        Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement=Arrangement.SpaceBetween) {
+            Text(label, color=Color.Gray, fontSize=13.sp)
             Text(value, color=Navy, fontWeight=FontWeight.Bold)
         }
     }
 }
-
 @Composable
 private fun EmptyState(text: String) {
     Box(Modifier.fillMaxWidth().padding(22.dp), contentAlignment=Alignment.Center) { Text(text, color=Color.Gray) }
 }
-
+private fun dateText(date: LocalDate): String = "%02d-%02d-%04d".format(Locale.US, date.dayOfMonth, date.monthValue, date.year)
 private fun money(value: Int): String = "%,d".format(Locale.US, value)

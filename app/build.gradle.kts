@@ -12,15 +12,13 @@ val releaseKeyPassword = System.getenv("BADLATI_KEY_PASSWORD")
 android {
     namespace = "com.moatazkaity.badlati"
     compileSdk = 35
-
     defaultConfig {
         applicationId = "com.moatazkaity.badlati"
         minSdk = 24
         targetSdk = 35
-        versionCode = 4
-        versionName = "1.3.0"
+        versionCode = 5
+        versionName = "1.4.0"
     }
-
     signingConfigs {
         create("release") {
             if (!releaseStorePath.isNullOrBlank()) {
@@ -31,21 +29,19 @@ android {
             }
         }
     }
-
     buildTypes {
         getByName("release") {
             signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = false
         }
     }
-
     buildFeatures { compose = true }
-
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
 }
+kotlin { jvmToolchain(17) }
 
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
