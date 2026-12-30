@@ -1,6 +1,7 @@
 package com.moatazkaity.badlati
 
 import android.os.Bundle
+import android.app.DatePickerDialog
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.BackHandler
@@ -79,8 +80,9 @@ data class GarmentPiece(val type: String, val color: String, val size: String)
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = android.graphics.Color.rgb(20, 36, 58)
-        window.navigationBarColor = android.graphics.Color.rgb(20, 36, 58)
+        window.statusBarColor = Cream.toArgb()
+        window.decorView.systemUiVisibility = window.decorView.systemUiVisibility or android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+        window.navigationBarColor = Navy.toArgb()
         setContent { BadlatiApp() }
     }
 }
@@ -101,7 +103,6 @@ private fun BadlatiApp() {
     var bookings by remember { mutableStateOf(saved.bookings) }
     var nextId by remember { mutableLongStateOf(saved.nextId) }
     var selectedBooking by remember { mutableStateOf<Booking?>(null) }
-    var reportMonth by remember { mutableStateOf(YearMonth.now()) }
     var backupMessage by remember { mutableStateOf("") }
     var pendingRestore by remember { mutableStateOf<SavedAppState?>(null) }
     val exportBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
@@ -183,7 +184,7 @@ private fun BadlatiApp() {
                             screen = Screen.BOOKINGS
                         }
                     )
-                    Screen.REPORTS -> ReportsScreen(bookings, reportMonth, { reportMonth = it })
+                    Screen.REPORTS -> ReportsScreen(bookings)
                     Screen.SETTINGS -> SettingsScreen(
                         page = settingsPage, onPage = { settingsPage = it },
                         types = garmentTypes, colors = garmentColors, sizes = garmentSizes,
@@ -347,13 +348,13 @@ private fun AddBookingScreen(garmentTypes: List<String>, garmentColors: List<Str
             OutlinedButton(onClick={showColors=true}, modifier=Modifier.fillMaxWidth()) {
                 Row(verticalAlignment=Alignment.CenterVertically, horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                     GarmentIcon(pieceType, if(pieceColor.isBlank()) DefaultGarment else garmentColor(pieceColor), Modifier.size(28.dp))
-                    Text(if (pieceColor.isBlank()) "اختر اللون" else "اللون: $pieceColor")
+                    Text(if (pieceColor.isBlank()) "اختر اللون" else "اللون: ${colorDisplayName(pieceColor)}")
                 }
             }
             DropdownMenu(expanded=showColors, onDismissRequest={showColors=false}) {
                 garmentColors.forEach { color ->
                     DropdownMenuItem(
-                        text={ Row(verticalAlignment=Alignment.CenterVertically) { Box(Modifier.size(14.dp).background(garmentColor(color), RoundedCornerShape(4.dp))); Spacer(Modifier.width(8.dp)); Text(color) } },
+                        text={ Row(verticalAlignment=Alignment.CenterVertically) { Box(Modifier.size(14.dp).background(garmentColor(color), RoundedCornerShape(4.dp))); Spacer(Modifier.width(8.dp)); Text(colorDisplayName(color)) } },
                         onClick={ pieceColor=color; showColors=false }
                     )
                 }
@@ -447,19 +448,22 @@ private fun GarmentIcon(type: String, tint: Color, modifier: Modifier = Modifier
     }
 }
 
+private fun colorDisplayName(value: String): String = value.substringBefore("::").trim().ifBlank { value }
+
 private fun garmentColor(name: String): Color {
-    if (name.trim().startsWith("#")) return runCatching { Color(android.graphics.Color.parseColor(name.trim())) }.getOrDefault(DefaultGarment)
-    return when(name.trim()) {
-    "أسود" -> Color(0xFF242424)
-    "كحلي" -> Color(0xFF243B59)
-    "رمادي" -> Color(0xFF858585)
-    "أبيض" -> Color(0xFFF5F5F2)
-    "بني" -> Color(0xFF795548)
-    "بيج" -> Color(0xFFD8C3A5)
-    "زيتي" -> Color(0xFF66734B)
-    "خمري" -> Color(0xFF7B263B)
-    "أزرق" -> Color(0xFF2874B8)
-    else -> DefaultGarment
+    val raw = name.substringAfter("::", name).trim()
+    if (raw.startsWith("#")) return runCatching { Color(android.graphics.Color.parseColor(raw)) }.getOrDefault(DefaultGarment)
+    return when(raw) {
+        "أسود" -> Color(0xFF242424)
+        "كحلي" -> Color(0xFF243B59)
+        "رمادي" -> Color(0xFF858585)
+        "أبيض" -> Color(0xFFF5F5F2)
+        "بني" -> Color(0xFF795548)
+        "بيج" -> Color(0xFFD8C3A5)
+        "زيتي" -> Color(0xFF66734B)
+        "خمري" -> Color(0xFF7B263B)
+        "أزرق" -> Color(0xFF2874B8)
+        else -> DefaultGarment
     }
 }
 
@@ -538,7 +542,20 @@ private fun ManageOptions(title: String, values: List<String>, onChange: (List<S
             Text("درجة اللون", color=Color.Gray, fontSize=12.sp); Slider(hue, { hue=it }, valueRange=0f..360f)
             Text("التشبع", color=Color.Gray, fontSize=12.sp); Slider(saturation, { saturation=it }, valueRange=0f..1f)
             Text("الإضاءة", color=Color.Gray, fontSize=12.sp); Slider(brightness, { brightness=it }, valueRange=0f..1f)
-            Button(onClick={ val hex = "#%06X".format(Locale.US, pickedColor.toArgb() and 0xFFFFFF); if(hex !in values) onChange(values+hex) }, modifier=Modifier.fillMaxWidth(), colors=ButtonDefaults.buttonColors(containerColor=Navy)) { Text("إضافة اللون المختار") }
+            Button(
+                onClick={
+                    val label = newValue.trim()
+                    val hex = "#%06X".format(Locale.US, pickedColor.toArgb() and 0xFFFFFF)
+                    val stored = "$label::$hex"
+                    if (label.isNotBlank() && values.none { colorDisplayName(it).equals(label, ignoreCase = true) }) {
+                        onChange(values + stored)
+                        newValue = ""
+                    }
+                },
+                enabled = newValue.isNotBlank(),
+                modifier=Modifier.fillMaxWidth(),
+                colors=ButtonDefaults.buttonColors(containerColor=Navy)
+            ) { Text("إضافة اللون المختار بالاسم") }
         }
         Row(verticalAlignment=Alignment.CenterVertically, horizontalArrangement=Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(newValue, {newValue=it}, modifier=Modifier.weight(1f), label={Text(title)}, singleLine=true)
@@ -553,7 +570,7 @@ private fun ManageOptions(title: String, values: List<String>, onChange: (List<S
                 values.forEach { value ->
                     Row(Modifier.fillMaxWidth().padding(vertical=3.dp), verticalAlignment=Alignment.CenterVertically) {
                         if(showSwatch) Box(Modifier.size(17.dp).background(garmentColor(value), RoundedCornerShape(5.dp)))
-                        Text(value, color=Navy, fontSize=14.sp, modifier=Modifier.weight(1f))
+                        Text(if (showSwatch) colorDisplayName(value) else value, color=Navy, fontSize=14.sp, modifier=Modifier.weight(1f))
                         TextButton(onClick={onChange(values - value)}) { Text("حذف", color=Color(0xFFB3261E), fontSize=12.sp) }
                     }
                     HorizontalDivider(color=Cream)
@@ -564,27 +581,36 @@ private fun ManageOptions(title: String, values: List<String>, onChange: (List<S
 }
 
 @Composable
-private fun ReportsScreen(bookings: List<Booking>, month: YearMonth, onMonth: (YearMonth)->Unit) {
-    val monthly = bookings.filter { YearMonth.from(it.pickup) == month }
-    val total = monthly.sumOf { it.amount }; val paid = monthly.sumOf { it.paid }
-    var rangeStart by remember { mutableStateOf(month.atDay(1)) }
-    var rangeEnd by remember { mutableStateOf(month.atEndOfMonth()) }
-    var chooseStart by remember { mutableStateOf(false) }
-    var chooseEnd by remember { mutableStateOf(false) }
-    val rangeRows = bookings.filter { !it.pickup.isBefore(rangeStart) && !it.pickup.isAfter(rangeEnd) }
+private fun ReportsScreen(bookings: List<Booking>) {
+    var rangeStart by remember { mutableStateOf(LocalDate.now().withDayOfMonth(1)) }
+    var rangeEnd by remember { mutableStateOf(LocalDate.now()) }
+    val context = LocalContext.current
+    val validRange = !rangeEnd.isBefore(rangeStart)
+    val rangeRows = if (validRange) bookings.filter { !it.pickup.isBefore(rangeStart) && !it.pickup.isAfter(rangeEnd) } else emptyList()
+    val total = rangeRows.sumOf { it.amount }
+    val paid = rangeRows.sumOf { it.paid }
     Column(verticalArrangement=Arrangement.spacedBy(10.dp)) {
-        Text("التقرير الشهري", color=Navy, fontWeight=FontWeight.Bold, fontSize=20.sp)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement=Arrangement.SpaceBetween, verticalAlignment=Alignment.CenterVertically) {
-            TextButton(onClick={onMonth(month.minusMonths(1))}) { Text("‹ السابق") }
-            Text(month.toString(), color=Navy, fontWeight=FontWeight.Bold)
-            TextButton(onClick={onMonth(month.plusMonths(1))}) { Text("التالي ›") }
+        Text("تقرير الحجوزات حسب الفترة", color=Navy, fontWeight=FontWeight.Bold, fontSize=20.sp)
+        Text("حدد تاريخ البداية والنهاية لعرض نتائج الفترة المطلوبة.", color=Color.Gray, fontSize=13.sp)
+        OutlinedButton(
+            onClick = {
+                DatePickerDialog(context, { _, year, month, day -> rangeStart = LocalDate.of(year, month + 1, day) }, rangeStart.year, rangeStart.monthValue - 1, rangeStart.dayOfMonth).show()
+            }, modifier=Modifier.fillMaxWidth()
+        ) { Text("تاريخ البداية: ${dateText(rangeStart)}", color=Navy) }
+        OutlinedButton(
+            onClick = {
+                DatePickerDialog(context, { _, year, month, day -> rangeEnd = LocalDate.of(year, month + 1, day) }, rangeEnd.year, rangeEnd.monthValue - 1, rangeEnd.dayOfMonth).show()
+            }, modifier=Modifier.fillMaxWidth()
+        ) { Text("تاريخ النهاية: ${dateText(rangeEnd)}", color=Navy) }
+        if (!validRange) {
+            Text("تاريخ النهاية يجب أن يكون بعد تاريخ البداية أو مساوياً له.", color=Color(0xFFB3261E), fontSize=13.sp)
+        } else {
+            Text("الفترة: ${dateText(rangeStart)} — ${dateText(rangeEnd)}", color=Navy, fontWeight=FontWeight.SemiBold)
+            SummaryCard("قيمة التأجير", money(total))
+            SummaryCard("المدفوع", money(paid))
+            SummaryCard("المتبقي", money(total-paid))
+            SummaryCard("عدد الحجوزات", rangeRows.size.toString())
         }
-        SummaryCard("قيمة التأجير", money(total)); SummaryCard("المدفوع", money(paid))
-        SummaryCard("المتبقي", money(total-paid)); SummaryCard("عدد الحجوزات", monthly.size.toString())
-        Divider()
-        Text("الإجمالي العام", color=Navy, fontWeight=FontWeight.Bold)
-        SummaryCard("قيمة جميع الحجوزات", money(bookings.sumOf { it.amount }))
-        SummaryCard("المدفوع إجمالاً", money(bookings.sumOf { it.paid }))
     }
 }
 
