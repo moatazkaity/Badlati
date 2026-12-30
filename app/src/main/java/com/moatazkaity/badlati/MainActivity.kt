@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -76,13 +77,20 @@ private fun BadlatiApp() {
     var screen by remember { mutableStateOf(Screen.CALENDAR) }
     var previousScreen by remember { mutableStateOf(Screen.CALENDAR) }
     var settingsPage by remember { mutableStateOf(SettingsPage.MENU) }
-    var garmentTypes by remember { mutableStateOf(listOf("جاكيت","صدرية","شميز","بنطلون","جزمة")) }
-    var garmentColors by remember { mutableStateOf(listOf("أسود","كحلي","رمادي","أبيض","بني","بيج","زيتي","خمري","أزرق")) }
-    var garmentSizes by remember { mutableStateOf(listOf("XS","S","M","L","XL","XXL","XXXL","36","38","40","42","44","46","48","50","52","54","56","58","60","مقاس موحد")) }
+    val context = LocalContext.current
+    val database = remember { BadlatiDatabase(context.applicationContext) }
+    val saved = remember { database.load() }
+    var garmentTypes by remember { mutableStateOf(saved.types) }
+    var garmentColors by remember { mutableStateOf(saved.colors) }
+    var garmentSizes by remember { mutableStateOf(saved.sizes) }
     var month by remember { mutableStateOf(YearMonth.now()) }
     var selected by remember { mutableStateOf(LocalDate.now()) }
-    var bookings by remember { mutableStateOf(listOf<Booking>()) }
-    var nextId by remember { mutableLongStateOf(1L) }
+    var bookings by remember { mutableStateOf(saved.bookings) }
+    var nextId by remember { mutableLongStateOf(saved.nextId) }
+
+    LaunchedEffect(bookings, garmentTypes, garmentColors, garmentSizes, nextId) {
+        database.save(SavedAppState(bookings, garmentTypes, garmentColors, garmentSizes, nextId))
+    }
 
     BackHandler(enabled = screen == Screen.ADD || (screen == Screen.SETTINGS && settingsPage != SettingsPage.MENU)) {
         if (screen == Screen.ADD) screen = previousScreen else settingsPage = SettingsPage.MENU
