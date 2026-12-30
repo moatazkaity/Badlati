@@ -54,7 +54,10 @@ internal class BadlatiDatabase(context: Context) :
                         item.getLong("id"), item.getString("name"), item.optString("phone"),
                         LocalDate.parse(item.getString("pickup")),
                         LocalDate.parse(item.getString("due")),
-                        item.getInt("amount"), item.getInt("paid"), pieces
+                        item.getInt("amount"), item.getInt("paid"), pieces,
+                        item.optString("status", "محجوز"),
+                        item.optString("returnedAt").takeIf { it.isNotBlank() }?.let { LocalDate.parse(it) },
+                        item.optJSONArray("payments").toIntList()
                     ))
                 }
             }
@@ -67,6 +70,36 @@ internal class BadlatiDatabase(context: Context) :
             )
         } catch (_: Exception) { defaults }
     }
+
+    fun exportJson(): String {
+        val root = readableDatabase.rawQuery("SELECT payload FROM app_state WHERE id=1", null).use {
+            if (it.moveToFirst()) it.getString(0) else JSONObject().put("bookings", JSONArray()).toString()
+        }
+        return JSONObject().put("format", "badlati-backup").put("schema", 2)
+            .put("createdAt", java.time.Instant.now().toString()).put("data", JSONObject(root)).toString()
+    }
+
+    fun parseJson(json: String): SavedAppState {
+        val root = JSONObject(json)
+        val data = if (root.has("data")) root.getJSONObject("data") else root
+        return parsePayload(data.toString())
+    }
+
+    private fun parsePayload(payload: String): SavedAppState {
+        val root = JSONObject(payload)
+        val defaults = loadDefaults()
+        val rows = root.optJSONArray("bookings") ?: JSONArray()
+        val bookings = buildList {
+            for (i in 0 until rows.length()) {
+                val item = rows.getJSONObject(i); val parts = item.optJSONArray("pieces") ?: JSONArray()
+                val pieces = buildList { for (j in 0 until parts.length()) { val p=parts.getJSONObject(j); add(GarmentPiece(p.getString("type"),p.getString("color"),p.getString("size"))) } }
+                add(Booking(item.getLong("id"),item.getString("name"),item.optString("phone"),LocalDate.parse(item.getString("pickup")),LocalDate.parse(item.getString("due")),item.getInt("amount"),item.getInt("paid"),pieces,item.optString("status","محجوز"),item.optString("returnedAt").takeIf{it.isNotBlank()}?.let{LocalDate.parse(it)},item.optJSONArray("payments").toIntList()))
+            }
+        }
+        return SavedAppState(bookings,root.optJSONArray("types").toListOr(defaults.types),root.optJSONArray("colors").toListOr(defaults.colors),root.optJSONArray("sizes").toListOr(defaults.sizes),root.optLong("nextId",(bookings.maxOfOrNull{it.id}?:0L)+1))
+    }
+
+    private fun loadDefaults() = SavedAppState(emptyList(), listOf("جاكيت","صدرية","شميز","بنطلون","جزمة"), listOf("أسود","كحلي","رمادي","أبيض","بني","بيج","زيتي","خمري","أزرق"), listOf("XS","S","M","L","XL","XXL","XXXL","36","38","40","42","44","46","48","50","52","54","56","58","60","مقاس موحد"),1L)
 
     fun save(state: SavedAppState) {
         val root = JSONObject()
@@ -84,7 +117,9 @@ internal class BadlatiDatabase(context: Context) :
             rows.put(JSONObject()
                 .put("id", b.id).put("name", b.name).put("phone", b.phone)
                 .put("pickup", b.pickup.toString()).put("due", b.due.toString())
-                .put("amount", b.amount).put("paid", b.paid).put("pieces", pieces))
+                .put("amount", b.amount).put("paid", b.paid).put("pieces", pieces)
+                .put("status", b.status).put("returnedAt", b.returnedAt?.toString() ?: "")
+                .put("payments", JSONArray(b.payments)))
         }
         root.put("bookings", rows)
 
@@ -104,3 +139,5 @@ private fun JSONArray?.toListOr(fallback: List<String>): List<String> {
         for (i in 0 until length()) add(optString(i))
     }.ifEmpty { fallback }
 }
+
+private fun JSONArray?.toIntList(): List<Int> = if (this == null) emptyList() else buildList { for (i in 0 until length()) add(optInt(i)) }

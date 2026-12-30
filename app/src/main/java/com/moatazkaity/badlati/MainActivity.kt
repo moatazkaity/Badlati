@@ -4,6 +4,16 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import android.net.Uri
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.io.OutputStreamWriter
+import org.json.JSONObject
+import org.json.JSONArray
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.Color as ComposeColor
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -59,7 +69,10 @@ data class Booking(
     val id: Long, val name: String, val phone: String,
     val pickup: LocalDate, val due: LocalDate,
     val amount: Int, val paid: Int,
-    val pieces: List<GarmentPiece> = emptyList()
+    val pieces: List<GarmentPiece> = emptyList(),
+    val status: String = "محجوز",
+    val returnedAt: LocalDate? = null,
+    val payments: List<Int> = emptyList()
 )
 data class GarmentPiece(val type: String, val color: String, val size: String)
 
@@ -87,6 +100,24 @@ private fun BadlatiApp() {
     var selected by remember { mutableStateOf(LocalDate.now()) }
     var bookings by remember { mutableStateOf(saved.bookings) }
     var nextId by remember { mutableLongStateOf(saved.nextId) }
+    var selectedBooking by remember { mutableStateOf<Booking?>(null) }
+    var reportMonth by remember { mutableStateOf(YearMonth.now()) }
+    var backupMessage by remember { mutableStateOf("") }
+    var pendingRestore by remember { mutableStateOf<SavedAppState?>(null) }
+    val exportBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) try {
+            val root = database.exportJson()
+            context.contentResolver.openOutputStream(uri)?.use { it.write(root.toByteArray(Charsets.UTF_8)) }
+            backupMessage = "تم إنشاء النسخة الاحتياطية بنجاح"
+        } catch (e: Exception) { backupMessage = "تعذر إنشاء النسخة: ${e.message}" }
+    }
+    val importBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) try {
+            val json = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } ?: error("تعذر قراءة الملف")
+            pendingRestore = database.parseJson(json)
+            backupMessage = "تم التحقق من الملف؛ أكد الاستعادة لاستبدال البيانات الحالية"
+        } catch (e: Exception) { backupMessage = "ملف النسخة غير صالح: ${e.message}" }
+    }
 
     LaunchedEffect(bookings, garmentTypes, garmentColors, garmentSizes, nextId) {
         database.save(SavedAppState(bookings, garmentTypes, garmentColors, garmentSizes, nextId))
@@ -144,21 +175,35 @@ private fun BadlatiApp() {
                 Spacer(Modifier.height(14.dp))
                 when (screen) {
                     Screen.CALENDAR -> CalendarScreen(month, { month = it }, selected, { selected = it }, bookings)
-                    Screen.BOOKINGS -> BookingsScreen(bookings, onDelete = { id -> bookings = bookings.filterNot { it.id == id } })
+                    Screen.BOOKINGS -> BookingsScreen(bookings, onDelete = { id -> bookings = bookings.filterNot { it.id == id } }, onOpen = { selectedBooking = it })
                     Screen.ADD -> AddBookingScreen(
                         garmentTypes, garmentColors, garmentSizes,
                         onSave = { name, phone, pickup, due, amount, paid, pieces ->
-                            bookings = bookings + Booking(nextId++, name, phone, pickup, due, amount, paid, pieces)
+                            bookings = bookings + Booking(nextId++, name, phone, pickup, due, amount, paid, pieces, payments = if (paid > 0) listOf(paid) else emptyList())
                             screen = Screen.BOOKINGS
                         }
                     )
-                    Screen.REPORTS -> ReportsScreen(bookings)
+                    Screen.REPORTS -> ReportsScreen(bookings, reportMonth, { reportMonth = it })
                     Screen.SETTINGS -> SettingsScreen(
                         page = settingsPage, onPage = { settingsPage = it },
                         types = garmentTypes, colors = garmentColors, sizes = garmentSizes,
-                        onTypes = { garmentTypes = it }, onColors = { garmentColors = it }, onSizes = { garmentSizes = it }
+                        onTypes = { garmentTypes = it }, onColors = { garmentColors = it }, onSizes = { garmentSizes = it },
+                        onBackup = { exportBackup.launch("Badlati-backup-${LocalDate.now()}.json") },
+                        onRestore = { importBackup.launch(arrayOf("application/json", "text/json", "*/*")) }, backupMessage = backupMessage
                     )
                 }
+            }
+            pendingRestore?.let { restored ->
+                AlertDialog(onDismissRequest={ pendingRestore=null }, title={Text("تأكيد استعادة النسخة")}, text={Text("سيتم استبدال الحجوزات والإعدادات الحالية ببيانات النسخة الاحتياطية. هل تريد المتابعة؟")}, confirmButton={TextButton(onClick={ database.save(restored); bookings=restored.bookings; garmentTypes=restored.types; garmentColors=restored.colors; garmentSizes=restored.sizes; nextId=restored.nextId; pendingRestore=null; backupMessage="تم استيراد النسخة الاحتياطية" }){Text("استعادة")}}, dismissButton={TextButton(onClick={pendingRestore=null}){Text("إلغاء")}})
+            }
+            selectedBooking?.let { booking ->
+                BookingDetailsDialog(booking, onDismiss = { selectedBooking = null }, onStatus = { status, returned ->
+                    bookings = bookings.map { if (it.id == booking.id) it.copy(status = status, returnedAt = returned) else it }
+                    selectedBooking = null
+                }, onPayment = { value ->
+                    bookings = bookings.map { if (it.id == booking.id) it.copy(paid = it.paid + value, payments = it.payments + value) else it }
+                    selectedBooking = null
+                })
             }
         }
     }
@@ -206,7 +251,7 @@ private fun CalendarScreen(month: YearMonth, onMonth: (YearMonth) -> Unit, selec
 }
 
 @Composable
-private fun BookingsScreen(bookings: List<Booking>, onDelete: (Long)->Unit) {
+private fun BookingsScreen(bookings: List<Booking>, onDelete: (Long)->Unit, onOpen: (Booking)->Unit) {
     var query by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf("الكل") }
     OutlinedTextField(query, { query = it }, modifier=Modifier.fillMaxWidth(), label={Text("بحث بالاسم أو الهاتف")}, singleLine=true)
@@ -233,7 +278,7 @@ private fun BookingsScreen(bookings: List<Booking>, onDelete: (Long)->Unit) {
         items(filtered, key={it.id}) { booking ->
             Card(colors=CardDefaults.cardColors(containerColor=Color.White)) {
                 Column(Modifier.fillMaxWidth().padding(8.dp)) {
-                    BookingCard(booking)
+                    BookingCard(booking, onClick = { onOpen(booking) })
                     TextButton(onClick={onDelete(booking.id)}, modifier=Modifier.align(Alignment.End)) { Text("حذف الحجز", color=Color.Red) }
                 }
             }
@@ -242,9 +287,9 @@ private fun BookingsScreen(bookings: List<Booking>, onDelete: (Long)->Unit) {
 }
 
 @Composable
-private fun BookingCard(b: Booking) {
+private fun BookingCard(b: Booking, onClick: ()->Unit = {}) {
     Card(colors=CardDefaults.cardColors(containerColor=Color.White), shape=RoundedCornerShape(14.dp)) {
-        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement=Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.fillMaxWidth().clickable { onClick() }.padding(14.dp), verticalArrangement=Arrangement.spacedBy(6.dp)) {
             Text(b.name, color=Navy, fontWeight=FontWeight.Bold, fontSize=19.sp)
             b.pieces.forEach { piece ->
                 Row(verticalAlignment=Alignment.CenterVertically, horizontalArrangement=Arrangement.spacedBy(8.dp)) {
@@ -254,6 +299,7 @@ private fun BookingCard(b: Booking) {
             }
             Text("الهاتف: ${b.phone.ifBlank { "غير مسجل" }}", color=Color.Gray, fontSize=12.sp)
             Text("الاستلام: ${dateText(b.pickup)}   •   الإرجاع: ${dateText(b.due)}", color=Color.Gray, fontSize=12.sp)
+            Text("الحالة: ${if (b.status == "تم تسليم البدلة للزبون" && b.due.isBefore(LocalDate.now())) "متأخر في الإرجاع" else b.status}", color=if (b.status == "تم إرجاع البدلة") Color(0xFF2E7D32) else Navy, fontWeight=FontWeight.Bold, fontSize=13.sp)
             Text("القيمة: ${money(b.amount)}  •  المدفوع: ${money(b.paid)}  •  المتبقي: ${money(b.amount-b.paid)}", color=Navy, fontWeight=FontWeight.Bold, fontSize=16.sp)
         }
     }
@@ -337,9 +383,10 @@ private fun AddBookingScreen(garmentTypes: List<String>, garmentColors: List<Str
         MoneyInput(paid, { paid=it }, "العربون / المدفوع")
         Button(
             onClick={ onSave(name,phone,pickup,due,amount.text.filter(Char::isDigit).toIntOrNull()?:0,paid.text.filter(Char::isDigit).toIntOrNull()?:0,pieces.toList()) },
-            enabled=name.isNotBlank() && amount.text.any(Char::isDigit) && !due.isBefore(pickup),
+            enabled=name.isNotBlank() && amount.text.any(Char::isDigit) && (paid.text.filter(Char::isDigit).toIntOrNull() ?: 0) <= (amount.text.filter(Char::isDigit).toIntOrNull() ?: 0) && !due.isBefore(pickup),
             modifier=Modifier.fillMaxWidth(), colors=ButtonDefaults.buttonColors(containerColor=Navy)
         ) { Text("حفظ الحجز") }
+        if ((paid.text.filter(Char::isDigit).toIntOrNull() ?: 0) > (amount.text.filter(Char::isDigit).toIntOrNull() ?: 0)) Text("العربون لا يمكن أن يتجاوز قيمة التأجير", color=Color.Red, fontSize=12.sp)
     }
     val pickupState = rememberDatePickerState(initialSelectedDateMillis=pickup.toEpochDay()*86400000)
     val dueState = rememberDatePickerState(initialSelectedDateMillis=due.toEpochDay()*86400000)
@@ -400,7 +447,9 @@ private fun GarmentIcon(type: String, tint: Color, modifier: Modifier = Modifier
     }
 }
 
-private fun garmentColor(name: String): Color = when(name.trim()) {
+private fun garmentColor(name: String): Color {
+    if (name.trim().startsWith("#")) return runCatching { Color(android.graphics.Color.parseColor(name.trim())) }.getOrDefault(DefaultGarment)
+    return when(name.trim()) {
     "أسود" -> Color(0xFF242424)
     "كحلي" -> Color(0xFF243B59)
     "رمادي" -> Color(0xFF858585)
@@ -411,6 +460,7 @@ private fun garmentColor(name: String): Color = when(name.trim()) {
     "خمري" -> Color(0xFF7B263B)
     "أزرق" -> Color(0xFF2874B8)
     else -> DefaultGarment
+    }
 }
 
 @Composable
@@ -434,7 +484,8 @@ private fun MoneyInput(value: TextFieldValue, onValue: (TextFieldValue)->Unit, l
 private fun SettingsScreen(
     page: SettingsPage, onPage: (SettingsPage)->Unit,
     types: List<String>, colors: List<String>, sizes: List<String>,
-    onTypes: (List<String>)->Unit, onColors: (List<String>)->Unit, onSizes: (List<String>)->Unit
+    onTypes: (List<String>)->Unit, onColors: (List<String>)->Unit, onSizes: (List<String>)->Unit,
+    onBackup: () -> Unit, onRestore: () -> Unit, backupMessage: String
 ) {
     if (page == SettingsPage.MENU) {
         Text("إدارة بيانات القطع", color=Navy, fontWeight=FontWeight.Bold, fontSize=20.sp)
@@ -451,6 +502,13 @@ private fun SettingsScreen(
                 }
             }
         }
+        Spacer(Modifier.height(12.dp))
+        Text("النسخ الاحتياطي", color=Navy, fontWeight=FontWeight.Bold, fontSize=18.sp)
+        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+            Button(onClick=onBackup, modifier=Modifier.weight(1f), colors=ButtonDefaults.buttonColors(containerColor=Navy)) { Text("تصدير نسخة") }
+            OutlinedButton(onClick=onRestore, modifier=Modifier.weight(1f)) { Text("استعادة نسخة") }
+        }
+        if (backupMessage.isNotBlank()) Text(backupMessage, color=Navy, fontSize=12.sp)
     } else {
         Row(Modifier.fillMaxWidth(), verticalAlignment=Alignment.CenterVertically) {
             IconButton(onClick={onPage(SettingsPage.MENU)}) { Icon(Icons.Default.ArrowBack, contentDescription="رجوع", tint=Navy) }
@@ -469,7 +527,19 @@ private fun SettingsScreen(
 @Composable
 private fun ManageOptions(title: String, values: List<String>, onChange: (List<String>)->Unit, showSwatch: Boolean = false) {
     var newValue by remember(title) { mutableStateOf("") }
+    var hue by remember { mutableFloatStateOf(210f) }
+    var saturation by remember { mutableFloatStateOf(.65f) }
+    var brightness by remember { mutableFloatStateOf(.85f) }
+    val pickedColor = Color.hsv(hue, saturation, brightness)
     Column(Modifier.fillMaxWidth(), verticalArrangement=Arrangement.spacedBy(8.dp)) {
+        if (showSwatch) {
+            Text("اختيار لون مخصص", color=Navy, fontWeight=FontWeight.Bold)
+            Box(Modifier.fillMaxWidth().height(42.dp).background(pickedColor, RoundedCornerShape(10.dp)))
+            Text("درجة اللون", color=Color.Gray, fontSize=12.sp); Slider(hue, { hue=it }, valueRange=0f..360f)
+            Text("التشبع", color=Color.Gray, fontSize=12.sp); Slider(saturation, { saturation=it }, valueRange=0f..1f)
+            Text("الإضاءة", color=Color.Gray, fontSize=12.sp); Slider(brightness, { brightness=it }, valueRange=0f..1f)
+            Button(onClick={ val hex = "#%06X".format(Locale.US, pickedColor.toArgb() and 0xFFFFFF); if(hex !in values) onChange(values+hex) }, modifier=Modifier.fillMaxWidth(), colors=ButtonDefaults.buttonColors(containerColor=Navy)) { Text("إضافة اللون المختار") }
+        }
         Row(verticalAlignment=Alignment.CenterVertically, horizontalArrangement=Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(newValue, {newValue=it}, modifier=Modifier.weight(1f), label={Text(title)}, singleLine=true)
             Button(
@@ -494,17 +564,51 @@ private fun ManageOptions(title: String, values: List<String>, onChange: (List<S
 }
 
 @Composable
-private fun ReportsScreen(bookings: List<Booking>) {
-    val total = bookings.sumOf { it.amount }
-    val paid = bookings.sumOf { it.paid }
+private fun ReportsScreen(bookings: List<Booking>, month: YearMonth, onMonth: (YearMonth)->Unit) {
+    val monthly = bookings.filter { YearMonth.from(it.pickup) == month }
+    val total = monthly.sumOf { it.amount }; val paid = monthly.sumOf { it.paid }
+    var rangeStart by remember { mutableStateOf(month.atDay(1)) }
+    var rangeEnd by remember { mutableStateOf(month.atEndOfMonth()) }
+    var chooseStart by remember { mutableStateOf(false) }
+    var chooseEnd by remember { mutableStateOf(false) }
+    val rangeRows = bookings.filter { !it.pickup.isBefore(rangeStart) && !it.pickup.isAfter(rangeEnd) }
     Column(verticalArrangement=Arrangement.spacedBy(10.dp)) {
-        Text("ملخص الإيرادات", color=Navy, fontWeight=FontWeight.Bold, fontSize=20.sp)
-        SummaryCard("إجمالي قيمة الحجوزات", money(total))
-        SummaryCard("إجمالي المدفوع", money(paid))
-        SummaryCard("المبالغ المتبقية", money(total-paid))
-        SummaryCard("عدد الحجوزات", bookings.size.toString())
+        Text("التقرير الشهري", color=Navy, fontWeight=FontWeight.Bold, fontSize=20.sp)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement=Arrangement.SpaceBetween, verticalAlignment=Alignment.CenterVertically) {
+            TextButton(onClick={onMonth(month.minusMonths(1))}) { Text("‹ السابق") }
+            Text(month.toString(), color=Navy, fontWeight=FontWeight.Bold)
+            TextButton(onClick={onMonth(month.plusMonths(1))}) { Text("التالي ›") }
+        }
+        SummaryCard("قيمة التأجير", money(total)); SummaryCard("المدفوع", money(paid))
+        SummaryCard("المتبقي", money(total-paid)); SummaryCard("عدد الحجوزات", monthly.size.toString())
+        Divider()
+        Text("الإجمالي العام", color=Navy, fontWeight=FontWeight.Bold)
+        SummaryCard("قيمة جميع الحجوزات", money(bookings.sumOf { it.amount }))
+        SummaryCard("المدفوع إجمالاً", money(bookings.sumOf { it.paid }))
     }
 }
+
+@Composable
+private fun BookingDetailsDialog(b: Booking, onDismiss: ()->Unit, onStatus: (String, LocalDate?)->Unit, onPayment: (Int)->Unit) {
+    var payment by remember { mutableStateOf("") }
+    AlertDialog(onDismissRequest=onDismiss, title={Text(b.name)}, text={
+        Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
+            Text("الحالة: ${b.status}")
+            Text("موعد الإرجاع: ${dateText(b.due)}")
+            Text("المدفوع: ${money(b.paid)} / ${money(b.amount)}")
+            OutlinedTextField(payment, { payment=it.filter(Char::isDigit) }, label={Text("دفعة إضافية")}, keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number))
+            Text("التأخير يُحتسب تلقائياً بعد موعد الإرجاع إذا لم تُستلم البدلة.", fontSize=12.sp, color=Color.Gray)
+        }
+    }, confirmButton={
+        Column(horizontalAlignment=Alignment.End) {
+            TextButton(enabled=payment.toIntOrNull()?.let { it>0 && b.paid+it<=b.amount } == true, onClick={onPayment(payment.toInt()); onDismiss()}) { Text("إضافة دفعة") }
+            TextButton(onClick={onStatus("تم تسليم البدلة للزبون", null)}) { Text("تأكيد تسليم البدلة") }
+            TextButton(onClick={onStatus("تم إرجاع البدلة", LocalDate.now())}) { Text("تأكيد استلام البدلة") }
+            TextButton(onClick=onDismiss) { Text("إغلاق") }
+        }
+    })
+}
+
 @Composable
 private fun SummaryCard(label: String, value: String) {
     Card(colors=CardDefaults.cardColors(containerColor=Color.White)) {
